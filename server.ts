@@ -3,14 +3,17 @@ import { editEvents, fileDiff, recentCommands } from "./live";
 import { commandStats } from "./command-stats";
 import { sttStatus, transcribe } from "./voice/stt";
 import { answer, brainStatus, intentToAction, plan, type Action } from "./voice/brain";
-import { NEEDS_CONFIRM, execute, listWindows } from "./voice/actions";
+import { NEEDS_CONFIRM, execute, listWindows, tryListWindows } from "./voice/actions";
 import { describe, parseIntent } from "./voice/intent";
 import { isPttAction, resolvePtt, type PttState } from "./voice/ptt";
 import { ensureClientBundle, type Client } from "./client-build";
 import { audioDevices, setDefaultSource, speakTts, stopTts } from "./voice/tts";
 import { buildReport, realEnv } from "./doctor";
+import { join } from "path";
 
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+/** Repository root, independent of the process working directory (`bun start` from elsewhere). */
+export const ROOT = import.meta.dir;
 
 // Production serves a prebuilt, minified client from a disk cache (see client-build.ts),
 // so a cold start does not bundle anything. Development (or a failed prebuild) keeps
@@ -54,7 +57,7 @@ function isAllowedOrigin(origin: string, allowedHosts: Set<string>): boolean {
 }
 
 // Optional sprite PNGs live in ./mascot (gitignored, except its README). Flat filenames only.
-export const MASCOT_DIR = "./mascot";
+export const MASCOT_DIR = join(ROOT, "mascot");
 const MASCOT_TYPES: Record<string, string> = { png: "image/png", webp: "image/webp", gif: "image/gif", svg: "image/svg+xml" };
 
 /** Serve /mascot/<name>. Rejects traversal, separators and non-image names before touching disk. */
@@ -127,13 +130,36 @@ export async function transcribeRoute(req: Request, deps: Deps = defaultDeps): P
   if (denied) return denied;
   const mime = req.headers.get("content-type") ?? "";
   if (!mime.startsWith("audio/")) return new Response("expected audio/*", { status: 415 });
-  const audio = new Uint8Array(await req.arrayBuffer());
-  if (!audio.length || audio.length > MAX_AUDIO_BYTES) return new Response("audio empty or over 10 MB", { status: 413 });
+  // Reject a declared oversize before reading, then enforce the same cap while streaming a chunked body.
+  const declared = Number(req.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_AUDIO_BYTES) return new Response("audio over 10 MB", { status: 413 });
+  const audio = await readCapped(req, MAX_AUDIO_BYTES);
+  if (!audio) return new Response("audio over 10 MB", { status: 413 });
+  if (!audio.length) return new Response("audio empty", { status: 413 });
   try {
     return Response.json(await deps.transcribe(audio, mime));
   } catch (e) {
     return new Response((e as Error).message, { status: 502 });
   }
+}
+
+/** Read at most `max` bytes; null when the body exceeds it. Cancels the stream as soon as it does. */
+async function readCapped(req: Request, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  return out;
 }
 
 export async function executeRoute(req: Request, deps: Deps = defaultDeps): Promise<Response> {
@@ -168,7 +194,7 @@ export const routes: RouteTable = {
     "/": client ? () => client.index() : (devIndex as unknown as Route),
     "/_client/*": (req) => client?.asset(new URL(req.url).pathname) ?? new Response("not found", { status: 404 }),
     "/mascot/*": (req) => mascotRoute(req),
-    "/docs/logo.png": (req) => guard(req) ?? new Response(Bun.file("./docs/logo.png"), { headers: { "content-type": "image/png" } }),
+    "/docs/logo.png": (req) => guard(req) ?? new Response(Bun.file(join(ROOT, "docs", "logo.png")), { headers: { "content-type": "image/png" } }),
     "/api/state": async (req) => guard(req) ?? Response.json(await collect()),
     "/api/commands": (req) => guard(req) ?? Response.json(recentCommands()),
     "/api/command-stats": (req) => guard(req) ?? Response.json(commandStats(recentCommands())),
@@ -220,7 +246,7 @@ export const routes: RouteTable = {
         const ans = answer(intent, { agents: live, repos: s.repos.map((r) => ({ name: r.name, files: r.files })) }, recentCommands());
         if (ans) return Response.json({ say: ans.say, actions: [], dropped: [], view: ans.view, via: "grammar", ms: ms() });
         const act = intentToAction(intent);
-        const windows = listWindows();
+        const windows = tryListWindows();
         const withFlags = (actions: Action[]) => actions.map((a) => ({ ...a, needsConfirm: NEEDS_CONFIRM.has(a.type), ...("address" in a ? { targetTitle: windows.find(w => w.address === a.address)?.title ?? "Window unavailable" } : {}) }));
         if (act) return Response.json({ say: describe(intent), actions: withFlags([act]), dropped: [], via: "grammar", ms: ms() });
         try {
