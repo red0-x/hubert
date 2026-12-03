@@ -50,7 +50,8 @@ fi
 python3 -c 'import gi; gi.require_version("WebKit","6.0"); gi.require_version("Gtk","4.0")' 2>/dev/null \
   || { echo "hubert: needs PyGObject + WebKitGTK 6 (Fedora: sudo dnf install python3-gobject webkitgtk6.0)" >&2; exit 1; }
 if command -v hyprctl >/dev/null && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
-  addr=$(hyprctl clients -j | jq -r '.[] | select(.class=="dev.hubert.Hubert") | .address' | head -1)
+  # Parse with python3 (already required) so a missing jq cannot abort the launch.
+  addr=$(hyprctl clients -j 2>/dev/null | python3 -c 'import json,sys; print(next((c["address"] for c in json.load(sys.stdin) if c.get("class")=="dev.hubert.Hubert"), ""))' 2>/dev/null || true)
   [ -n "$addr" ] && { hyprctl dispatch focuswindow "address:$addr" >/dev/null; exit 0; }
 fi
 # Window first: it shows a splash and connects once the server answers, so Python/GTK
