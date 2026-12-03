@@ -78,6 +78,20 @@ export function listWindows(): Window[] {
     .map((c) => ({ address: c.address, title: String(c.title ?? ""), class: String(c.class ?? ""), workspace: Number(c.workspace?.id ?? 0) }));
 }
 
+let warnedWindows = false;
+/** Window listing is best effort: a compositor hiccup degrades to no window actions, it must not fail the request. */
+export function tryListWindows(list: () => Window[] = listWindows, onError: (message: string) => void = console.error): Window[] {
+  try {
+    return list();
+  } catch (e) {
+    if (!warnedWindows) {
+      warnedWindows = true;
+      onError(`hubert: could not list windows: ${(e as Error).message}`);
+    }
+    return [];
+  }
+}
+
 /** Pure command builder: no model-provided dispatcher names or unchecked arguments. */
 export function windowCommand(action: unknown, windows: Window[]): string[] {
   const a = action as Record<string, unknown> | null;
