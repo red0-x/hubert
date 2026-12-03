@@ -27,12 +27,12 @@ const need = (...keys: string[]) => {
 };
 
 /** OpenAI-compatible /audio/transcriptions. Covers OpenAI, Groq, and local servers (whisper.cpp server, faster-whisper-server, LocalAI, vLLM). */
-function openaiCompatible(id: string, label: string, kind: Connector["kind"], base: () => string | undefined, key: () => string | undefined, model: () => string, keyRequired: boolean): Connector {
+function openaiCompatible(id: string, label: string, kind: Connector["kind"], baseVar: string, base: () => string | undefined, key: () => string | undefined, model: () => string, keyRequired: boolean): Connector {
   return {
     id,
     label,
     kind,
-    unavailable: () => (!base() ? "set HUBERT_STT_URL" : keyRequired && !key() ? "missing API key" : null),
+    unavailable: () => (!base() ? `set ${baseVar}` : keyRequired && !key() ? "missing API key" : null),
     async transcribe(wav) {
       const form = new FormData();
       form.set("file", new Blob([wav], { type: "audio/wav" }), "audio.wav");
@@ -50,10 +50,10 @@ function openaiCompatible(id: string, label: string, kind: Connector["kind"], ba
   };
 }
 
-const openai = openaiCompatible("openai", "OpenAI", "api", () => env("HUBERT_STT_URL") ?? "https://api.openai.com/v1", () => env("OPENAI_API_KEY"), () => env("HUBERT_STT_MODEL") ?? "gpt-4o-mini-transcribe", true);
-const groq = openaiCompatible("groq", "Groq", "api", () => env("HUBERT_STT_URL") ?? "https://api.groq.com/openai/v1", () => env("GROQ_API_KEY"), () => env("HUBERT_STT_MODEL") ?? "whisper-large-v3-turbo", true);
+const openai = openaiCompatible("openai", "OpenAI", "api", "HUBERT_OPENAI_BASE", () => env("HUBERT_OPENAI_BASE") ?? "https://api.openai.com/v1", () => env("OPENAI_API_KEY"), () => env("HUBERT_STT_MODEL") ?? "gpt-4o-mini-transcribe", true);
+const groq = openaiCompatible("groq", "Groq", "api", "HUBERT_GROQ_BASE", () => env("HUBERT_GROQ_BASE") ?? "https://api.groq.com/openai/v1", () => env("GROQ_API_KEY"), () => env("HUBERT_STT_MODEL") ?? "whisper-large-v3-turbo", true);
 // Any local OpenAI-compatible server. Key optional.
-const openaiLocal = openaiCompatible("openai-compatible", "Local OpenAI-compatible server", "local", () => env("HUBERT_STT_URL"), () => env("HUBERT_STT_KEY"), () => env("HUBERT_STT_MODEL") ?? "whisper-1", false);
+const openaiLocal = openaiCompatible("openai-compatible", "Local OpenAI-compatible server", "local", "HUBERT_STT_URL", () => env("HUBERT_STT_URL"), () => env("HUBERT_STT_KEY"), () => env("HUBERT_STT_MODEL") ?? "whisper-1", false);
 
 const deepgram: Connector = {
   id: "deepgram",

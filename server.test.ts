@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import {
-  defaultDeps, diffRoute, dispatch, executeRoute, guard, routes, transcribeRoute,
+  defaultDeps, diffRoute, dispatch, executeRoute, guard, MASCOT_DIR, ROOT, routes, transcribeRoute,
   type Deps,
 } from "./server";
+import { join } from "path";
 
 const PORT = Number(process.env.HUBERT_PORT ?? 7777);
 const HOST = `127.0.0.1:${PORT}`;
@@ -65,6 +66,32 @@ test("/api/transcribe returns 415 for non-audio and 413 for empty or oversized a
   expect(typeof body.ms).toBe("number");
 });
 
+test("/api/transcribe rejects a declared oversize before reading and caps a chunked body", async () => {
+  const deps = makeDeps({ transcribe: (async () => { throw new Error("must not run"); }) as unknown as Deps["transcribe"] });
+  const url = BASE + "/api/transcribe";
+  const declared = new Request(url, {
+    method: "POST",
+    headers: { host: HOST, "content-type": "audio/wav", "content-length": String(10 * 1024 * 1024 + 1) },
+    body: new Uint8Array([1]),
+  });
+  expect((await transcribeRoute(declared, deps)).status).toBe(413);
+
+  // No content-length: the cap is enforced while streaming, and reading stops once it is crossed.
+  let pulls = 0;
+  const chunk = new Uint8Array(1024 * 1024);
+  const stream = new ReadableStream<Uint8Array>({
+    pull(c) { pulls++; c.enqueue(chunk); },
+  });
+  const chunked = new Request(url, {
+    method: "POST",
+    headers: { host: HOST, "content-type": "audio/wav" },
+    body: stream,
+    duplex: "half",
+  } as any);
+  expect((await transcribeRoute(chunked, deps)).status).toBe(413);
+  expect(pulls).toBeLessThanOrEqual(12);
+});
+
 test("/api/execute returns 409 for unconfirmed send/stop and 400 for unknown agents", async () => {
   const deps = makeDeps({
     collect: collectStub,
@@ -88,4 +115,15 @@ test("dispatch answers 404 for unknown paths and 405 for an unsupported method",
   expect((await dispatch(routes, get("/nope"))).status).toBe(404);
   expect((await dispatch(routes, get("/api/nope"))).status).toBe(404);
   expect((await dispatch(routes, get("/api/execute"))).status).toBe(405);
+});
+
+test("static assets resolve from the module directory, not the process cwd", async () => {
+  expect(MASCOT_DIR).toBe(join(ROOT, "mascot"));
+  const prev = process.cwd();
+  process.chdir("/");
+  try {
+    const logo = await dispatch(routes, get("/docs/logo.png"));
+    expect(logo.status).toBe(200);
+    expect((await logo.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  } finally { process.chdir(prev); }
 });

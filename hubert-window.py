@@ -80,7 +80,8 @@ class Hubert(Gtk.Application):
         return False
 
     def on_permission(self, view, req):
-        if isinstance(req, (WebKit.UserMediaPermissionRequest,)) and view.get_uri().startswith(URL):
+        uri = view.get_uri() or ""
+        if isinstance(req, (WebKit.UserMediaPermissionRequest,)) and uri.startswith(URL):
             req.allow()
         else:
             req.deny()

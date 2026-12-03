@@ -1,6 +1,8 @@
 #!/bin/sh
 # Optional: install the Piper neural voice Hubert uses for spoken replies (local, offline, ~60 MB).
 set -e
+command -v uv   >/dev/null || { echo "tts-setup: uv is required (https://docs.astral.sh/uv/)" >&2; exit 1; }
+command -v curl >/dev/null || { echo "tts-setup: curl is required" >&2; exit 1; }
 D="$HOME/.local/share/hubert"; mkdir -p "$D/voices"
 uv venv "$D/tts-venv" && uv pip install --python "$D/tts-venv/bin/python" piper-tts
 "$D/tts-venv/bin/python" -m piper.download_voices "${1:-en_GB-jenny_dioco-medium}" --download-dir "$D/voices"

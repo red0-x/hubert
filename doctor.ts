@@ -6,6 +6,7 @@ import { existsSync, readdirSync, statSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 import { sttStatus } from "./voice/stt";
+import { ttsStatus } from "./voice/tts";
 
 export type DoctorStatus = "ok" | "warn" | "error";
 export type DoctorCheck = { id: string; label: string; status: DoctorStatus; detail: string; hint?: string };
@@ -17,6 +18,7 @@ export type DoctorEnv = {
   port: number;
   which: (bin: string) => boolean;
   speech: () => { active: string | null };
+  tts: () => { ready: boolean; detail: string };
   socketUp: (path: string) => boolean;
   /** Recursive count of files under dir matching match, or null when dir is missing. */
   scan: (dir: string, match: RegExp) => number | null;
@@ -67,6 +69,11 @@ export function buildReport(env: DoctorEnv): DoctorReport {
   push(tool(env.which("ffmpeg"), "ffmpeg", "ffmpeg", "install ffmpeg to convert browser audio to 16 kHz WAV"));
   push(tool(env.which("tmux"), "tmux", "tmux", "install tmux for terminal-window actions"));
   push(tool(env.which("hyprctl"), "hyprctl", "hyprctl", "install Hyprland to focus agent windows (optional)"));
+
+  const tts = env.tts();
+  push(tts.ready
+    ? { id: "speech-output", label: "Spoken replies", status: "ok", detail: tts.detail }
+    : { id: "speech-output", label: "Spoken replies", status: "warn", detail: tts.detail, hint: "install paplay (PipeWire/PulseAudio) and run ./tts-setup.sh for a neural voice" });
 
   const sock = bridgeSocket(env);
   if (!env.which("jcode")) push({ id: "jcode", label: "jcode + api-bridge", status: "warn", detail: "jcode not found on PATH", hint: "install jcode to track and interrupt agents" });
@@ -122,6 +129,7 @@ export function realEnv(port = Number(process.env.HUBERT_PORT ?? 7777)): DoctorE
     port,
     which: (bin) => Boolean(Bun.which(bin)),
     speech: () => ({ active: sttStatus().active }),
+    tts: () => ttsStatus(),
     socketUp: (p) => { try { return statSync(p).isSocket(); } catch { return false; } },
     scan: (dir, match) => countFiles(dir, match),
     exists: (p) => existsSync(p),

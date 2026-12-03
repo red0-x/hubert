@@ -7,6 +7,7 @@ function fakeEnv(over: Partial<DoctorEnv> = {}, dirs: Record<string, number | nu
     port: 7777,
     which: () => false,
     speech: () => ({ active: null }),
+    tts: () => ({ ready: false, detail: "no voice installed" }),
     socketUp: () => false,
     scan: (dir) => dir in dirs ? dirs[dir]! : null,
     exists: (p) => p in dirs,
@@ -22,19 +23,21 @@ test("all present and configured is ok on every check", () => {
   const env = fakeEnv({
     which: () => true,
     speech: () => ({ active: "whisper-socket" }),
+    tts: () => ({ ready: true, detail: "Kokoro via paplay" }),
     socketUp: () => true,
   }, { "/home/u/.jcode/sessions": 42, "/home/u/.claude/projects": 3 });
   const r = buildReport(env);
   expect(r.status).toBe("ok");
   expect(r.checks.every((c) => c.status === "ok")).toBe(true);
   expect(byId(r, "speech").detail).toBe("active: whisper-socket");
+  expect(byId(r, "speech-output").detail).toBe("Kokoro via paplay");
   expect(byId(r, "port").detail).toBe("listening on 127.0.0.1:7777");
 });
 
 test("every missing piece yields a warn with a one-line fix hint", () => {
   const r = buildReport(fakeEnv());
   expect(r.status).toBe("warn");
-  for (const id of ["speech", "ffmpeg", "tmux", "hyprctl", "jcode", "agents"]) {
+  for (const id of ["speech", "speech-output", "ffmpeg", "tmux", "hyprctl", "jcode", "agents"]) {
     expect(byId(r, id).status).toBe("warn");
     expect(byId(r, id).hint).toBeTruthy();
   }

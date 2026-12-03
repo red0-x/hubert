@@ -278,14 +278,26 @@ function opencodeAgents(now: number): Agent[] {
 /** Cursor project folders are the cwd with "/" and "." turned into "-", which is ambiguous. Resolve by walking real directories. */
 export function resolveSlug(slug: string, base = "/"): string | null {
   const parts = slug.split("-");
+  // Each (dir, index) is probed once, and the whole walk is capped, so a long dash-heavy
+  // slug cannot turn one poll into an unbounded run of stat calls.
+  const memo = new Map<string, string | null>();
+  let budget = 10_000;
   const go = (dir: string, i: number): string | null => {
     if (i === parts.length) return dir;
+    const key = `${dir}\u0000${i}`;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    if (budget-- <= 0) return null;
     for (let j = parts.length; j > i; j--) {
       for (const name of [parts.slice(i, j).join("-"), "." + parts.slice(i, j).join("-")]) {
         const next = join(dir, name);
-        if (existsSync(next)) { const r = go(next, j); if (r) return r; }
+        if (existsSync(next)) {
+          const r = go(next, j);
+          if (r) { memo.set(key, r); return r; }
+        }
       }
     }
+    memo.set(key, null);
     return null;
   };
   return go(base, 0);
@@ -335,7 +347,7 @@ export function parseChanges(porcelain: string, numstat: string): FileChange[] {
   const counts = new Map<string, [number, number]>();
   for (const line of numstat.split("\n")) {
     const [a, d, ...rest] = line.split("\t");
-    if (rest.length) counts.set(rest.join("\t"), [Number(a) || 0, Number(d) || 0]);
+    if (rest.length) counts.set(numstatDest(rest.join("\t")), [Number(a) || 0, Number(d) || 0]);
   }
   const files: FileChange[] = [];
   for (const line of porcelain.split("\n")) {
@@ -346,6 +358,18 @@ export function parseChanges(porcelain: string, numstat: string): FileChange[] {
     files.push({ path, status: line.slice(0, 2).trim() || "?", add, del });
   }
   return files;
+}
+
+/**
+ * git renders a rename's numstat path as "old => new" or "dir/{old => new}/file".
+ * Key the counts by the destination so the porcelain path (which is also the destination) finds them.
+ */
+export function numstatDest(path: string): string {
+  const brace = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(path);
+  // A move up a level prints as "a/{b => }/c", whose destination is "a/c", not "a//c".
+  if (brace) return brace[3] ? `${brace[1]}${brace[3]}${brace[4]}` : `${brace[1]}${brace[4].replace(/^\//, "")}`;
+  const arrow = path.lastIndexOf(" => ");
+  return arrow === -1 ? path : path.slice(arrow + 4);
 }
 
 export async function repoInfo(root: string): Promise<Omit<Repo, "agents">> {

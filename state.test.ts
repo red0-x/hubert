@@ -12,6 +12,16 @@ test("parseChanges merges porcelain + numstat, handles renames and untracked", (
   ]);
 });
 
+test("parseChanges keys a rename's numstat by its destination", () => {
+  const porcelain = "R  old.ts -> new.ts\nR  src/a/x.ts -> src/b/x.ts\nR  src/a/y.ts -> src/y.ts\n";
+  const numstat = "4\t2\told.ts => new.ts\n7\t1\tsrc/{a => b}/x.ts\n5\t3\tsrc/{a => }/y.ts\n";
+  expect(parseChanges(porcelain, numstat)).toEqual([
+    { path: "new.ts", status: "R", add: 4, del: 2 },
+    { path: "src/b/x.ts", status: "R", add: 7, del: 1 },
+    { path: "src/y.ts", status: "R", add: 5, del: 3 },
+  ]);
+});
+
 test("jsonLines skips a partial first line from a tail read", () => {
   expect(jsonLines('tial":1}\n{"a":1}\n\n{"b":2}')).toEqual([{ a: 1 }, { b: 2 }]);
 });
@@ -44,6 +54,19 @@ test("resolveSlug disambiguates dashes and dots against real directories", () =>
   mkdirSync(join(base, "my-app", ".config"), { recursive: true });
   expect(resolveSlug("my-app-config", base)).toBe(join(base, "my-app", ".config"));
   expect(resolveSlug("nope", base)).toBeNull();
+});
+
+test("resolveSlug resolves a long dash-heavy slug without unbounded backtracking", () => {
+  const base = mkdtempSync(join(tmpdir(), "slug-long-"));
+  try {
+    const deep = join(base, "home-red-projects-my-long-repo-name-src");
+    mkdirSync(deep, { recursive: true });
+    expect(resolveSlug("home-red-projects-my-long-repo-name-src", base)).toBe(deep);
+    // 60 parts that do not exist must fail fast rather than explore every split.
+    const start = performance.now();
+    expect(resolveSlug(Array(60).fill("missing").join("-"), base)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(500);
+  } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
 test("collect shares one in-flight scan and stays cached inside the ttl", async () => {

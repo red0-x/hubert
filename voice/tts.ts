@@ -41,6 +41,15 @@ const piperReady = () => existsSync(PIPER) && existsSync(voiceFile());
 let current: Proc[] = [];
 export function stopTts() { for (const p of current) try { p.kill(); } catch {} current = []; }
 
+/** What doctor needs to know: can `speakTts` actually reach the speakers and a voice? */
+export function ttsStatus(): { ready: boolean; detail: string } {
+  const player = Bun.which("paplay");
+  const voices = [kokoroReady() && "Kokoro", piperReady() && "Piper", Bun.which("espeak-ng") && "espeak-ng"].filter(Boolean) as string[];
+  if (!player) return { ready: false, detail: "paplay not found (PipeWire or PulseAudio)" };
+  if (!voices.length) return { ready: false, detail: "no voice installed" };
+  return { ready: true, detail: `${voices.join(" / ")} via paplay` };
+}
+
 /** pitch/rate use the same 0.5..2 scale as the browser API. Unknown sink = default output. */
 export async function speakTts(text: string, pitch: number, rate: number, sink: string | null): Promise<boolean> {
   if (!Bun.which("paplay") || !(kokoroReady() || piperReady() || Bun.which("espeak-ng"))) return false;
