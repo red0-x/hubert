@@ -13,11 +13,12 @@ test("parseChanges merges porcelain + numstat, handles renames and untracked", (
 });
 
 test("parseChanges keys a rename's numstat by its destination", () => {
-  const porcelain = "R  old.ts -> new.ts\nR  src/a/x.ts -> src/b/x.ts\n";
-  const numstat = "4\t2\told.ts => new.ts\n7\t1\tsrc/{a => b}/x.ts\n";
+  const porcelain = "R  old.ts -> new.ts\nR  src/a/x.ts -> src/b/x.ts\nR  src/a/y.ts -> src/y.ts\n";
+  const numstat = "4\t2\told.ts => new.ts\n7\t1\tsrc/{a => b}/x.ts\n5\t3\tsrc/{a => }/y.ts\n";
   expect(parseChanges(porcelain, numstat)).toEqual([
     { path: "new.ts", status: "R", add: 4, del: 2 },
     { path: "src/b/x.ts", status: "R", add: 7, del: 1 },
+    { path: "src/y.ts", status: "R", add: 5, del: 3 },
   ]);
 });
 

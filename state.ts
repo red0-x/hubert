@@ -366,7 +366,8 @@ export function parseChanges(porcelain: string, numstat: string): FileChange[] {
  */
 export function numstatDest(path: string): string {
   const brace = /^(.*)\{(.*) => (.*)\}(.*)$/.exec(path);
-  if (brace) return `${brace[1]}${brace[3]}${brace[4]}`;
+  // A move up a level prints as "a/{b => }/c", whose destination is "a/c", not "a//c".
+  if (brace) return brace[3] ? `${brace[1]}${brace[3]}${brace[4]}` : `${brace[1]}${brace[4].replace(/^\//, "")}`;
   const arrow = path.lastIndexOf(" => ");
   return arrow === -1 ? path : path.slice(arrow + 4);
 }
