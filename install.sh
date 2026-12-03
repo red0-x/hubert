@@ -23,11 +23,26 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 [ -f "$DIR/hubert.desktop" ] || { echo "hubert: hubert.desktop not found next to this script" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "hubert: python3 is required to write the launcher" >&2; exit 1; }
 chmod +x "$DIR/hubert.sh" 2>/dev/null || true
 mkdir -p "$APPS" "$ICONS"
-sed "s|@HUBERT_DIR@|$DIR|g" "$DIR/hubert.desktop" > "$DEST"
+# Plain string replacement: a path containing &, | or \ must not be interpreted by sed.
+python3 - "$DIR/hubert.desktop" "$DEST" "$DIR" <<'PY'
+import sys
+src, dest, root = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(src, encoding="utf-8") as f:
+    text = f.read()
+with open(dest, "w", encoding="utf-8") as f:
+    f.write(text.replace("@HUBERT_DIR@", root))
+PY
 cp "$DIR/docs/icon.png" "$ICONS/hubert.png"
-command -v desktop-file-validate >/dev/null && desktop-file-validate "$DEST" >/dev/null 2>&1 || true
+if command -v desktop-file-validate >/dev/null; then
+  desktop-file-validate "$DEST" || {
+    rm -f "$DEST"
+    echo "hubert: generated desktop file is invalid (see above); not installing" >&2
+    exit 1
+  }
+fi
 refresh
 
 echo "hubert: installed $DEST"
