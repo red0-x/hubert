@@ -66,8 +66,8 @@ test("groq/openai need a key and use their own default models", () => {
   expect(get("groq").unavailable()).toBeNull();
 });
 
-test("groq sends to HUBERT_STT_URL override with its key", async () => {
-  process.env.HUBERT_STT_URL = `http://127.0.0.1:${server.port}/v1`;
+test("groq sends to HUBERT_GROQ_BASE override with its key", async () => {
+  process.env.HUBERT_GROQ_BASE = `http://127.0.0.1:${server.port}/v1`;
   process.env.HUBERT_STT_MODEL = "";
   process.env.GROQ_API_KEY = "gsk-test";
   await get("groq").transcribe(WAV);
@@ -76,8 +76,27 @@ test("groq sends to HUBERT_STT_URL override with its key", async () => {
   expect(r.model).toBe("whisper-large-v3-turbo");
 });
 
+test("HUBERT_STT_URL never redirects the openai or groq connectors", async () => {
+  // The local connector's endpoint must not become a cloud connector's base (and vice versa).
+  process.env.HUBERT_STT_URL = `http://127.0.0.1:${server.port}/v1`;
+  process.env.OPENAI_API_KEY = "sk-openai";
+  delete process.env.HUBERT_OPENAI_BASE;
+  const real = globalThis.fetch;
+  let host = "";
+  globalThis.fetch = ((input: any, init: any) => {
+    host = new URL(String(input)).host;
+    return Promise.resolve(Response.json({ text: "ok" }));
+  }) as typeof fetch;
+  try {
+    await get("openai").transcribe(WAV);
+  } finally {
+    globalThis.fetch = real;
+  }
+  expect(host).toBe("api.openai.com");
+});
+
 test("http errors surface as exceptions with the status", async () => {
-  process.env.HUBERT_STT_URL = `http://127.0.0.1:${server.port}/nope`;
+  process.env.HUBERT_GROQ_BASE = `http://127.0.0.1:${server.port}/nope`;
   await expect(get("groq").transcribe(WAV)).rejects.toThrow(/groq 500/);
 });
 

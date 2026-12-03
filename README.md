@@ -71,15 +71,18 @@ Hold the mic button (or your shortcut) and speak. Simple requests such as focusi
 - Focus and status run immediately. Sending a message and interrupting an agent need a click on **Do it**. Moving, resizing and sending windows to another workspace run immediately.
 - Hubert does **not** open or close windows or agents by voice. Hyprland arrangement is limited to validated move, resize and send-to-workspace, and those run without a confirm click (addresses are checked against live windows, bounds are enforced).
 - While you hold the mic, a provisional draft of your words appears (local connectors only, never billed cloud STT). It is display-only. The final transcript on release is the only thing that acts.
-- Spoken replies: WebKitGTK has no speech synthesis, so Hubert speaks through the local server. Run `./tts-setup.sh` once to install local neural voices. Kokoro (92 MB, default blend `af_heart:af_bella`, override with `HUBERT_TTS_KOKORO`, e.g. `af_sky`) is preferred, then Piper (`HUBERT_TTS_VOICE`), then the robotic `espeak-ng`. There is no pretrained anime-girl voice model to drop in. A true anime voice would need a voice clone trained on licensed audio. Pitch (default 1.5) lifts the voice. Settings lists your PipeWire speakers and microphones: the speaker is used per reply, the microphone sets the system default input (`pactl`).
+- Spoken replies: WebKitGTK has no speech synthesis, so Hubert speaks through the local server. Run `./tts-setup.sh` once to install local neural voices. It needs `uv` (https://docs.astral.sh/uv/) and `curl`; playback needs `paplay` (PipeWire or PulseAudio). Kokoro (92 MB, default blend `af_heart:af_bella`, override with `HUBERT_TTS_KOKORO`, e.g. `af_sky`) is preferred, then Piper (`HUBERT_TTS_VOICE`), then the robotic `espeak-ng`. There is no pretrained anime-girl voice model to drop in. A true anime voice would need a voice clone trained on licensed audio. Pitch (default 1.5) lifts the voice. Settings lists your PipeWire speakers and microphones: the speaker is used per reply, the microphone sets the system default input (`pactl`).
 - Choose a speech-to-text connector with `HUBERT_STT`:
 
 | Variable | Purpose |
 | --- | --- |
 | `HUBERT_STT` | `whisper-socket`, `command`, `openai-compatible`, `groq`, `openai`, or `deepgram`. Default is the first configured **local** connector. |
-| `HUBERT_STT_SOCKET` | Warm local Whisper Unix socket. Defaults to `~/.jcode/dictation/whisper.sock` when present |
+| `HUBERT_STT_SOCKET` | Warm local Whisper Unix socket. Defaults to `HUBERT_DEFAULT_SOCKET`, or `~/.jcode/dictation/whisper.sock` when present |
+| `HUBERT_DEFAULT_SOCKET` | Fallback warm socket when `HUBERT_STT_SOCKET` is unset |
 | `HUBERT_STT_COMMAND` | Local command with a `{wav}` placeholder, e.g. `whisper-cli -m model.bin -f {wav}` |
-| `HUBERT_STT_URL`, `_KEY`, `_MODEL` | OpenAI-compatible endpoint, optional key and model |
+| `HUBERT_STT_URL`, `_KEY`, `_MODEL` | Local OpenAI-compatible endpoint, optional key and model (used by `HUBERT_STT=openai-compatible` only) |
+| `HUBERT_OPENAI_BASE` | Override the OpenAI base URL (default `https://api.openai.com/v1`) |
+| `HUBERT_GROQ_BASE` | Override the Groq base URL (default `https://api.groq.com/openai/v1`) |
 | `HUBERT_BRAIN` | Set `off` to disable model planning |
 | `HUBERT_BRAIN_MODEL`, `HUBERT_BRAIN_PROVIDER` | Override the planning model |
 
